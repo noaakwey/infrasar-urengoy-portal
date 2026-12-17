@@ -80,3 +80,13 @@ th { color: #2f4a58; }
   .card { padding: 12px; }
   .map-panel { padding: 0; }
 }
+
+#area-detail { margin-top: 12px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; }
+#area-detail strong { font-size: .87rem; }
+#area-detail p { margin: 6px 0 0; font-size: .81rem; line-height: 1.45; color: var(--muted); }
+summary { cursor: pointer; margin-top: 12px; color: var(--accent); }
+#priorities li { margin-bottom: 8px; line-height: 1.45; }
+#priority-examples button { margin: 7px 5px 0 0; }
+#priority-sensitivity table { width: 100%; max-width: 540px; }
+#priority-sensitivity th, #priority-sensitivity td { padding-right: 5px; }
+@media (max-width: 420px) { #priority-sensitivity th { font-size: .76rem; } }

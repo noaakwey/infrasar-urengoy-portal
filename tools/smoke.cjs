@@ -33,11 +33,22 @@ async function exercise(browser, origin, name, width, height) {
   if (realTiles) await page.locator("#map img.leaflet-tile-loaded").first().waitFor({timeout: 20000});
   assert.match(await page.locator("#ps-count").textContent(), /24\s*285/);
   assert.equal(await page.locator("#date-count").textContent(), "45");
+  assert.match(await page.locator("#legend-title").textContent(), /Приоритет обследования/);
+  assert.match(await page.locator("#legend-classes").textContent(), /Недостаточно данных/);
+  assert.match(await page.locator("#priority-counts").textContent(), /1\s*704/);
+  await page.locator("#layer").selectOption("observation");
+  assert.match(await page.locator("#legend-title").textContent(), /Надёжность/);
+  assert.match(await page.locator("#legend-classes").textContent(), /Знак или класс меняются/);
+  await page.locator("#priorities summary").click();
+  await page.getByRole("button",{name:/Наблюдение · C\+21\/\+60/}).click();
+  assert.match(await page.locator("#area-detail").textContent(), /Наблюдение/);
+  await page.locator("#layer").selectOption("gamma");
   assert.match(await page.locator("#legend-title").textContent(), /γ/);
   await page.locator("#near-nurg").click();
   assert.match(await page.locator("#point-title").textContent(), /93472/);
   assert.equal(await page.locator("#plot svg circle").count(),45);
   assert.match(await page.locator("#point-status").textContent(), /подтверждение/);
+  assert.match(await page.locator("#area-detail").textContent(), /Низкий приоритет/);
   await page.locator("#compare-mask").check();
   assert.equal(await page.locator("#plot svg circle").count(),90);
   assert.match(await page.locator("#series-caption").textContent(), /одинаковых PS/);
@@ -60,14 +71,14 @@ async function exercise(browser, origin, name, width, height) {
   const mapBounds = await page.locator("#map").boundingBox();
   assert.ok(mapBounds.width > 270 && mapBounds.height >= 445);
   // Downloads are the actual deliverables, not preview placeholders.
-  for (const asset of ["velocity_points.geojson","portal_metadata.json","executive_summary.json","executive_brief.md"]) {
+  for (const asset of ["velocity_points.geojson","priority_areas.geojson","portal_metadata.json","executive_summary.json","executive_brief.md"]) {
     const r = await context.request.get(origin + "/" + asset);
     assert.equal(r.status(), 200);
     assert.ok((await r.body()).length > 400);
   }
   assert.deepEqual(errors, []);
   await page.locator("#near-nurg").click();
-  await page.locator("#layer").selectOption("sensitivity");
+  await page.locator("#layer").selectOption("priority");
   await page.locator("#fit-scene").click();
   await page.locator("#compare-mask").check();
   await page.evaluate(() => scrollTo(0,0));

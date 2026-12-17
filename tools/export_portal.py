@@ -7,6 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
+from priority import build_priorities
+
 MASTER = "2020-12-25"
 CHECK_EPOCH = "2021-05-18"
 STATION_PS = 93472
@@ -14,7 +16,7 @@ PUBLIC_BASE = "e653d6afa76524211e2c31ca3f1e34307d11f903"
 QUALITY_THRESHOLD = 0.55
 COLUMNS = [
     "ps_id", "longitude_deg", "latitude_deg", "gamma", "velocity_los_mm_year",
-    "last_los_mm", "mask_sensitivity_rms_mm", "scene_series_mm", "mask_series_mm"
+    "last_los_mm", "mask_sensitivity_rms_mm", "scene_series_mm", "mask_series_mm", "priority_area_id", "priority", "observation"
 ]
 
 
@@ -76,6 +78,7 @@ def match_epochs(gnss_path, ids, dates, primary, masked):
             differences[label] = {
                 "rmse_mm": finite_round(np.sqrt(np.mean(err**2)), 2),
                 "rmse_last_six_mm": finite_round(np.sqrt(np.mean(err[-6:]**2)), 2),
+                "pearson_r": finite_round(np.corrcoef(los, data)[0, 1],2),
             }
         estimates[name] = differences
     pride, rtk = (np.array([obs[label][d] for d in date_labels]) for label in models)
@@ -86,6 +89,15 @@ def match_epochs(gnss_path, ids, dates, primary, masked):
         "rmse": estimates,
     }
 
+
+def prior_gnss_check(path):
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        selected = [r for r in csv.DictReader(stream)
+                    if (r["variant"],r["stage"],r["ps"],r["reference"],r["sample"]) ==
+                       ("ERA5","VD",str(STATION_PS),"scene_mean","all12")]
+    assert {r["gnss"] for r in selected} == {"PRIDE","RTKLIB"} and all(r["n"] == "12" for r in selected)
+    return {r["gnss"]:{"rmse_mm":round(float(r["rmse_mm"]),2),"pearson_r":round(float(r["pearson_r"]),2)}
+            for r in selected}
 
 def closure_summary(path):
     groups = load_json(path / "closure_cluster_QA.json")
@@ -110,6 +122,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("primary", "mask", "archive", "closure", "ppp", "dest"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--historical-check", type=Path, required=True)
     args = parser.parse_args()
     ids, dates, raw, coordinates, velocity = read_export(args.primary)
     reduced, dates_mask, masked, xy_mask, _ = read_export(args.mask)
@@ -150,10 +163,12 @@ def main():
     reference_baseline = baseline_subset - baseline_offset
     reference_masked = masked_series - mask_offset
     validation = match_epochs(args.ppp, reduced, dates, reference_baseline, reference_masked)
+    validation["historical"] = prior_gnss_check(args.historical_check)
     closure = closure_summary(args.closure)
     support = np.all(np.isfinite(reference_baseline) & np.isfinite(reference_masked), axis=1)
     rms = np.full(len(reduced),np.nan)
     rms[support] = np.sqrt(np.mean((reference_baseline[support] - reference_masked[support])**2,axis=1))
+    priority, areas, assignments = build_priorities(ids, coordinates, selected, reference_baseline, reference_masked, dates)
     loc = dict(zip(selected.tolist(), range(len(selected))))
     rows = []
     features = []
@@ -164,18 +179,21 @@ def main():
         trend = finite_round(velocity[i], 2)
         last = finite_round(scene[i,-1], 1)
         sensitivity = finite_round(rms[j],1) if j is not None else None
+        area_id, priority_class, observation = assignments[int(ps)]
         rows.append([int(ps), round(lon,8), round(lat,8), gamma_value, trend, last, sensitivity,
                      [finite_round(x,1) for x in scene[i]],
-                     [finite_round(x,1) for x in reference_masked[j]] if j is not None else None])
+                     [finite_round(x,1) for x in reference_masked[j]] if j is not None else None,
+                     area_id, priority_class, observation])
         features.append({"type":"Feature","geometry":{"type":"Point","coordinates":[round(lon,8),round(lat,8)]},
                          "properties":{
                             "ps_id":int(ps), "gamma":gamma_value, "velocity_los_mm_year":trend,
                             "last_los_mm":last, "mask_sensitivity_rms_mm":sensitivity,
                             "in_gamma_mask":j is not None, "interpretation":"diagnostic_relative_los",
                             "reference_validated":False,"zero_epoch":MASTER,
+                            "priority_area_id":area_id,"area_inspection_priority":priority_class,"area_observation":observation,
                          }})
     metadata = {
-        "schema_version":2, "territory":"Новый Уренгой", "data_role":"diagnostic_relative_los",
+        "schema_version":3, "territory":"Новый Уренгой", "data_role":"diagnostic_relative_los",
         "source":{"sensor":"Sentinel-1B","track":151,"swath":"IW2","orbit":"descending",
                   "variant":"vd_u-dm","primary_processing":"SNAPHU and SCLA, archived PS selection reused",
                   "cold_start_status":"not_completed", "baseline_pages_commit":PUBLIC_BASE,
@@ -194,7 +212,7 @@ def main():
         "sensitivity_reference":{"type":"mean_of_common_ps_per_epoch","point_count":len(reduced),
                                  "base_scene_offset_mm":[finite_round(x,3) for x in baseline_offset]},
         "external_check":validation, "closure_check":closure,
-        "affected_facilities_assessed":False,
+        "affected_facilities_assessed":False, "inspection_priority":priority,
     }
     def save(name,data,compact=False):
         with (args.dest/name).open("w",encoding="utf-8",newline="\n") as f:
@@ -202,23 +220,24 @@ def main():
                       separators=(",",":") if compact else None,indent=None if compact else 2)
             f.write("\n")
     save("portal_metadata.json",metadata)
+    save("priority_areas.geojson",areas,True)
     save("velocity_points.geojson",{"type":"FeatureCollection","features":features},True)
     summary = {k:metadata[k] for k in (
         "schema_version","territory","data_role","date_labels","point_count","mask_point_count",
-        "spatial_reference","temporal_zero","los_sign","closure_check","external_check"
+        "spatial_reference","temporal_zero","los_sign","closure_check","external_check","inspection_priority"
     )}
     summary["interpretation"] = (
         "Устойчивость опоры и движение сооружений не подтверждены. "
-        "Полосы и точки показывают относительные оценки LOS и чувствительность к выбору PS."
+        "Приоритеты описывают воспроизводимый локальный контраст LOS для планирования обследования."
     )
     save("executive_summary.json",summary)
     with (args.dest/"portal_points.js").open("w",encoding="utf-8",newline="\n") as f:
         f.write("window.STAMPS_PORTAL_DATA=")
-        json.dump({"columns":COLUMNS,"metadata":metadata,"points":rows},f,ensure_ascii=False,
+        json.dump({"columns":COLUMNS,"metadata":metadata,"points":rows,"areas":areas},f,ensure_ascii=False,
                   allow_nan=False,separators=(",",":"))
         f.write(";\n")
     print(json.dumps({"points":len(ids),"mask_points":len(reduced),"dates":len(dates),
-                      "external":validation,"closure":closure},ensure_ascii=False))
+                      "external":validation,"closure":closure,"priority":priority},ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@
       <h1>ИнфраСАР — Новый Уренгой</h1></div>
     <nav aria-label="Разделы портала">
       <a href="#map-panel">Карта</a>
+      <a href="#priorities">Приоритеты</a>
       <a href="#evidence">Проверки</a>
       <a href="#downloads">Данные</a>
     </nav>
@@ -37,9 +38,11 @@
     <p id="load-status" role="status">Загружаются точки и временные ряды.</p>
     <section class="workspace" aria-label="Карта и выбранный отражатель">
       <section class="settings card" aria-labelledby="settings-title">
-        <h2 id="settings-title">Карта отражателей</h2>
+        <h2 id="settings-title">Карта и показатели</h2>
         <label for="layer">Показатель</label>
         <select id="layer" disabled>
+          <option value="priority">Приоритет обследования</option>
+          <option value="observation">Надёжность оценки по участкам</option>
           <option value="gamma">Согласованность фаз γ</option>
           <option value="velocity">Относительная скорость LOS</option>
           <option value="last">LOS к последней дате</option>
@@ -70,12 +73,29 @@
         <h2 id="point-title">Выбранный отражатель</h2>
         <p id="point-status">Выберите точку на карте или введите номер PS.</p>
         <dl id="point-stats" class="point-stats"></dl>
+        <section id="area-detail" hidden aria-label="Приоритет участка"></section>
         <div class="series" id="series-panel" hidden>
           <label class="check"><input id="compare-mask" type="checkbox"> Сравнить варианты в общей опоре</label>
           <figure id="plot"></figure>
           <p class="field-note" id="series-caption"></p>
         </div>
       </section>
+    </section>
+    <section id="priorities" class="evidence card">
+      <h2>Приоритеты обследования по LOS</h2>
+      <p>Приоритет описывает локальный контраст между ячейкой и её окрестностью. Он помогает выбирать участки для наблюдения и полевого обследования. Данных об экспозиции сооружений и результатах полевого обследования в наборе нет.</p>
+      <div id="priority-counts"></div>
+      <details>
+        <summary>Правила, пороги и проверка чувствительности</summary>
+        <ul>
+          <li>Ячейка 250 × 250 м. Нужны ≥3 общих отражателя и ≥6 пригодных опорных ячеек в каждом кольце 0,5–1,5 и 1–2,5 км. Каждый контраст рассчитан по 45 датам.</li>
+          <li>Выраженность оценивается в четырёх вариантах: исходный отбор и γ ≥ 0,55, каждый относительно двух колец. Во всех четырёх расчётах |LOS| &lt;5 мм/год даёт низкий приоритет. При 5 ≤ |LOS| &lt;10 мм/год с одинаковым знаком применяется наблюдение. Изменение класса или знака выраженной оценки переводит ячейку в «Недостаточно данных».</li>
+          <li>Полевое обследование требует ≥10 мм/год в каждом из четырёх вариантов, одного знака и как минимум двух соседних по стороне ячеек с тем же знаком. При поочерёдном исключении четырёх блоков дат знак должен сохраниться, а |LOS| остаться ≥5 мм/год. Изолированные и зависящие от блока оценки оставлены для наблюдения.</li>
+          <li>Пороги служат для отбора по LOS. Привязки к ГНСС при выборе порогов не было. Среднее по сцене используется для исходного диагностического ряда, а приоритет основан на локальных разностях.</li>
+        </ul>
+        <div id="priority-sensitivity"></div>
+        <div id="priority-examples"></div>
+      </details>
     </section>
     <section id="evidence" class="evidence card">
       <h2>Проверка результата</h2>
@@ -88,6 +108,7 @@
       <h2>Данные и методика</h2>
       <div class="actions">
         <a class="button" href="./velocity_points.geojson" download>Точки GeoJSON</a>
+        <a class="button" href="./priority_areas.geojson" download>Участки GeoJSON</a>
         <a class="button" href="./portal_metadata.json" download>Паспорт данных</a>
         <a class="button" href="./executive_summary.json" download>Численная сверка</a>
         <a class="button" href="./executive_brief.md" download>Выводы</a>

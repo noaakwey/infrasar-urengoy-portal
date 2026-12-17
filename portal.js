@@ -4,7 +4,7 @@
   const find = (id) => document.getElementById(id);
   const status = find("load-status");
   const payload = window.STAMPS_PORTAL_DATA;
-  if (!window.L || payload?.metadata?.schema_version !== 2 || !payload.points?.length) {
+  if (!window.L || payload?.metadata?.schema_version !== 3 || !payload.points?.length) {
     status.textContent = "Не удалось загрузить карту или набор точек. Попробуйте обновить страницу.";
     return;
   }
@@ -28,7 +28,28 @@
     if (text !== undefined) el.textContent = text;
     return el;
   };
+  const priorities = metadata.inspection_priority;
+  const priorityClass = Object.fromEntries(priorities.categories.map((x) => [x.key,x]));
+  const supportClass = Object.fromEntries(priorities.observations.map((x) => [x.key,x]));
+  const areasById = new Map(payload.areas.features.map((item) => [item.properties.area_id, item.properties]));
+  const reasonText = {
+    coverage: "Покрытия общими PS или опорными ячейками недостаточно.",
+    reference_or_mask: "Оценка меняет знак выраженного сигнала или пересекает порог при смене опоры или маски.",
+    weak: "Во всех четырёх вариантах модуль локальной оценки ниже 5 мм/год.",
+    moderate: "Одинаковый знак, модуль 5–10 мм/год в каждом варианте.",
+    isolated: "Выраженный контраст без соседней ячейки того же знака.",
+    epoch_sensitivity: "Выраженный контраст чувствителен к исключению блока дат.",
+    repeatable: "Выраженный контраст повторяется в соседних ячейках и устойчив к исключению блока дат.",
+  };
   const layerConfig = {
+    priority: {
+      title: "Приоритет обследования · ячейки 250 м", areas: "priority",
+      note: "Приоритет основан на повторяемости локального LOS по опорам, маске и соседним ячейкам. Серый обозначает неопределённость.",
+    },
+    observation: {
+      title: "Надёжность оценки по участкам", areas: "observation",
+      note: "Отдельно показано, где варианты согласуются, где меняются знак выраженной оценки или класс и где мало наблюдений.",
+    },
     gamma: {
       title: "Согласованность фаз γ", min: 0.3, max: 1, digits: 2,
       colors: ["#e2eff5", "#79a8c4", "#214e79"], key: "gamma",
@@ -66,6 +87,7 @@
 
   const renderer = L.canvas({ padding: 0.3, tolerance: 5 });
   const markers = new Map();
+  const pointLayer = L.layerGroup();
   let selected = null;
   let highlight;
   const noData = "#aab8c0";
@@ -105,7 +127,10 @@
         ticks.append(node("span", number(v, config.digits)));
       }
     }
-    const entries = config.colors ? [[noData, "Нет значения"]] : [[included, "В опыте"], [noData, "Вне маски"]];
+    const categories = config.areas === "priority" ? priorities.categories : priorities.observations;
+    const entries = config.areas
+      ? categories.map((entry) => [entry.color, entry.label + " (" + number(entry.areas,0) + ")"])
+      : config.colors ? [[noData, "Нет значения"]] : [[included, "В опыте"], [noData, "Вне маски"]];
     for (const [color, description] of entries) {
       const item = node("li");
       const swatch = node("span", undefined, "swatch");
@@ -173,6 +198,23 @@
       : "LOS, мм, относительно среднего всей сцены. Устойчивость опоры не подтверждена.";
   }
 
+  function showArea(area, hasMask) {
+    const section = find("area-detail");
+    section.replaceChildren();
+    section.hidden = !area;
+    if (!area) return;
+    section.append(node("strong", area.area_id + " · " + priorityClass[area.priority].label));
+    section.append(node("p", reasonText[area.reason]));
+    section.append(node("p", supportClass[area.observation].label + ". " +
+      area.ps_shared + " из " + area.ps_total + " PS сравнимы в обоих вариантах."));
+    if (area.slopes_mm_year) {
+      const values = area.slopes_mm_year;
+      section.append(node("p", "Локальный LOS, мм/год: " +
+        number(Math.min(...values),2) + " … " + number(Math.max(...values),2) + "."));
+    }
+    if (!hasMask) section.append(node("p", "Этот PS вне сравнимого набора. Приоритет относится к ячейке."));
+  }
+
   function selectPoint(row, fly) {
     selected = row;
     const id = row[index.ps_id];
@@ -188,6 +230,7 @@
     find("ps-id").value = id;
     find("search-status").textContent = "";
     find("series-panel").hidden = false;
+    showArea(areasById.get(row[index.priority_area_id]), row[index.mask_series_mm] !== null);
     const compare = find("compare-mask");
     compare.disabled = row[index.mask_series_mm] === null;
     if (compare.disabled) compare.checked = false;
@@ -199,17 +242,56 @@
   }
 
   for (const row of points) {
-    const fillColor = colorFor(row);
+    const fillColor = noData;
     const marker = L.circleMarker([row[index.latitude_deg], row[index.longitude_deg]],
       { renderer, radius: 3.4, weight: 0, fillColor, fillOpacity: 0.86 });
-    marker.on("click", () => selectPoint(row, false)).addTo(map);
+    marker.on("click", () => selectPoint(row, false)).addTo(pointLayer);
     markers.set(row[index.ps_id], marker);
   }
 
-  find("layer").addEventListener("change", () => {
-    updateLegend();
-    for (const row of points) markers.get(row[index.ps_id]).setStyle({ fillColor: colorFor(row) });
+  function areaStyle(feature) {
+    const item = feature.properties;
+    const support = find("layer").value === "observation";
+    const paint = support ? supportClass[item.observation] : priorityClass[item.priority];
+    const emphasis = !support && (item.priority === "survey" || item.priority === "watch");
+    return { renderer, color: emphasis ? "#593842" : "#f5f8f9", weight: emphasis ? 1.25 : .25,
+      fillColor: paint.color, fillOpacity: emphasis ? 1 : .82 };
+  }
+  const areaLayer = L.geoJSON(payload.areas, {
+    style: areaStyle,
+    onEachFeature(feature, layer) {
+      layer.on("click", () => selectPoint(lookup.get(feature.properties.representative_ps), false));
+    },
   });
+
+  const prioritiesOverlay = L.layerGroup();
+  for (const item of payload.areas.features) {
+    const area = item.properties;
+    if (area.priority !== "watch" && area.priority !== "survey") continue;
+    const vertices = item.geometry.coordinates[0];
+    const middle = [(vertices[0][1]+vertices[2][1])/2, (vertices[0][0]+vertices[2][0])/2];
+    const mark = L.circleMarker(middle,{renderer,radius:4,weight:1,color:"#593842",
+      fillColor:priorityClass[area.priority].color,fillOpacity:.98});
+    mark.on("click",() => selectPoint(lookup.get(area.representative_ps),false));
+    mark.addTo(prioritiesOverlay);
+  }
+
+  function updateLayer() {
+    updateLegend();
+    prioritiesOverlay.remove();
+    if (layerConfig[find("layer").value].areas) {
+      pointLayer.remove();
+      areaLayer.setStyle(areaStyle);
+      areaLayer.addTo(map);
+      if (find("layer").value === "priority") prioritiesOverlay.addTo(map);
+    } else {
+      areaLayer.remove();
+      for (const row of points) markers.get(row[index.ps_id]).setStyle({ fillColor: colorFor(row) });
+      pointLayer.addTo(map);
+    }
+    if (highlight) highlight.bringToFront();
+  }
+  find("layer").addEventListener("change", updateLayer);
   find("find-point").addEventListener("submit", (event) => {
     event.preventDefault();
     const id = Number(find("ps-id").value);
@@ -244,6 +326,30 @@
     container.append(wrap);
   }
 
+  function showPriorities() {
+    addTable(find("priority-counts"), ["Приоритет", "Участки", "PS в этих участках"],
+      priorities.categories.map((r) => [r.label,number(r.areas,0),number(r.points,0)]));
+    addTable(find("priority-sensitivity"),
+      ["Пороги","Обслед.","Набл.","Низкий","Неопр.","Смена"],
+      priorities.threshold_sensitivity.map((r) => [r.bands_mm_year.join(" / "),
+        ...["survey","watch","low","insufficient"].map((key) => number(r.areas[key],0)), number(r.changed_areas,0)]));
+    find("priority-sensitivity").append(node("p","Пороги в мм/год. Показано количество ячеек по классам и число смен класса относительно порогов 5/10."));
+    const candidates = payload.areas.features.map(f => f.properties).filter(a => a.priority === "watch").slice(0,3);
+    const examples = [...candidates.map(area => ["watch",area]),
+      ...Object.entries(priorities.examples).filter(([key]) => key !== "watch")];
+    for (const [key, area] of examples) {
+      const btn = node("button", priorityClass[key].label + " · " + area.area_id);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        find("layer").value = "priority";
+        updateLayer();
+        selectPoint(lookup.get(area.representative_ps), true);
+        find("map-panel").scrollIntoView({block:"start"});
+      });
+      find("priority-examples").append(btn);
+    }
+  }
+
   function showEvidence() {
     const closure = find("closure-evidence");
     closure.append(node("h3","Независимые интерферограммы"));
@@ -262,10 +368,15 @@
     gnss.append(node("p", "Две обработки наблюдений станции NURG, " + check.common_count +
       " общих дат, нулевая эпоха сравнения " + date(check.zero_epoch) +
       ". СКО между PRIDE и RTKLIB — " + number(check.pride_rtklib_rmse_mm,2) + " мм LOS."));
-    addTable(gnss, ["Вариант", "СКО к PRIDE, мм", "СКО к RTKLIB, мм"],
-      [["Все PS", "full"],["Маска γ ≥ 0,55","mask"]].map(([label, key]) =>
-        [label, number(check.rmse[key].PRIDE.rmse_mm,2), number(check.rmse[key].RTKLIB.rmse_mm,2)]),
-    );
+    const agreementRows = [["Все PS", "full"],["Маска γ ≥ 0,55","mask"]].map(([label, key]) =>
+      [label, ...["PRIDE","RTKLIB"].map((software) => number(check.rmse[key][software].rmse_mm,2)),
+        ...["PRIDE","RTKLIB"].map((software) => number(check.rmse[key][software].pearson_r,2))]);
+    addTable(gnss, ["Вариант", "СКО к PRIDE, мм", "СКО к RTKLIB, мм","r с PRIDE","r с RTKLIB"], agreementRows);
+    if (check.historical) {
+      gnss.append(node("p", "До поправки UTC: СКО " + number(check.historical.PRIDE.rmse_mm,2) + " / " +
+        number(check.historical.RTKLIB.rmse_mm,2) + " мм, r " + number(check.historical.PRIDE.pearson_r,2) +
+        " / " + number(check.historical.RTKLIB.pearson_r,2) + ". Это прежняя обработка, опора — среднее всей сцены."));
+    }
     gnss.append(node("p","У маски ниже СКО к ГНСС на этих датах. Это сравнение отражателя с антенной и служит проверкой чувствительности."));
   }
 
@@ -273,7 +384,8 @@
   find("ps-count").textContent = number(metadata.point_count,0);
   find("date-count").textContent = dates.length;
   find("master-date").textContent = date(metadata.temporal_zero);
-  updateLegend();
+  updateLayer();
+  showPriorities();
   showEvidence();
   new ResizeObserver(() => map.invalidateSize({ pan: false })).observe(find("map-panel"));
   status.textContent = "";

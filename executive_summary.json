@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "territory": "Новый Уренгой",
   "data_role": "diagnostic_relative_los",
   "date_labels": [
@@ -111,24 +111,258 @@
       "full": {
         "PRIDE": {
           "rmse_mm": 23.43,
-          "rmse_last_six_mm": 18.54
+          "rmse_last_six_mm": 18.54,
+          "pearson_r": 0.42
         },
         "RTKLIB": {
           "rmse_mm": 24.17,
-          "rmse_last_six_mm": 19.83
+          "rmse_last_six_mm": 19.83,
+          "pearson_r": 0.53
         }
       },
       "mask": {
         "PRIDE": {
           "rmse_mm": 7.03,
-          "rmse_last_six_mm": 5.62
+          "rmse_last_six_mm": 5.62,
+          "pearson_r": 0.74
         },
         "RTKLIB": {
           "rmse_mm": 10.52,
-          "rmse_last_six_mm": 13.23
+          "rmse_last_six_mm": 13.23,
+          "pearson_r": 0.63
         }
+      }
+    },
+    "historical": {
+      "PRIDE": {
+        "rmse_mm": 19.22,
+        "pearson_r": 0.08
+      },
+      "RTKLIB": {
+        "rmse_mm": 22.62,
+        "pearson_r": 0.21
       }
     }
   },
-  "interpretation": "Устойчивость опоры и движение сооружений не подтверждены. Полосы и точки показывают относительные оценки LOS и чувствительность к выбору PS."
+  "inspection_priority": {
+    "definition": "Приоритет полевого обследования по воспроизводимому локальному контрасту LOS.",
+    "grid": {
+      "size_m": 250,
+      "origin_degrees": [
+        76.5,
+        66.0
+      ],
+      "projection": "local_equirectangular"
+    },
+    "min_shared_ps": 3,
+    "min_ring_cells_each": 6,
+    "rings_m": [
+      [
+        500,
+        1500
+      ],
+      [
+        1000,
+        2500
+      ]
+    ],
+    "bands_mm_year": [
+      5,
+      10
+    ],
+    "approval_basis": "operational_thresholds_not_calibrated_to_gnss",
+    "slope_order": [
+      "all_ps_ring_1",
+      "mask_ring_1",
+      "all_ps_ring_2",
+      "mask_ring_2"
+    ],
+    "survey_clusters": 0,
+    "scope": "counts describe occupied screening cells and PS inside them",
+    "reason_counts_areas": {
+      "coverage": 1532,
+      "reference_or_mask": 172,
+      "weak": 548,
+      "moderate": 2
+    },
+    "exposure_known": false,
+    "categories": [
+      {
+        "key": "survey",
+        "label": "Полевое обследование",
+        "color": "#733879",
+        "areas": 0,
+        "points": 0
+      },
+      {
+        "key": "watch",
+        "label": "Наблюдение",
+        "color": "#d79623",
+        "areas": 2,
+        "points": 25
+      },
+      {
+        "key": "low",
+        "label": "Низкий приоритет",
+        "color": "#538489",
+        "areas": 548,
+        "points": 15951
+      },
+      {
+        "key": "insufficient",
+        "label": "Недостаточно данных",
+        "color": "#a6b0ba",
+        "areas": 1704,
+        "points": 8309
+      }
+    ],
+    "observations": [
+      {
+        "key": "consistent",
+        "label": "Пороговый класс согласуется",
+        "color": "#245d78",
+        "areas": 550
+      },
+      {
+        "key": "conflicting",
+        "label": "Знак или класс меняются",
+        "color": "#ce802b",
+        "areas": 172
+      },
+      {
+        "key": "limited",
+        "label": "Мало PS или опорных ячеек",
+        "color": "#a6b0ba",
+        "areas": 1532
+      }
+    ],
+    "threshold_sensitivity": [
+      {
+        "bands_mm_year": [
+          4,
+          8
+        ],
+        "areas": {
+          "survey": 0,
+          "watch": 4,
+          "low": 453,
+          "insufficient": 1797
+        },
+        "points": {
+          "survey": 0,
+          "watch": 106,
+          "low": 13303,
+          "insufficient": 10876
+        },
+        "survey_clusters": 0,
+        "changed_areas": 99,
+        "base_survey_retained": 0
+      },
+      {
+        "bands_mm_year": [
+          5,
+          10
+        ],
+        "areas": {
+          "survey": 0,
+          "watch": 2,
+          "low": 548,
+          "insufficient": 1704
+        },
+        "points": {
+          "survey": 0,
+          "watch": 25,
+          "low": 15951,
+          "insufficient": 8309
+        },
+        "survey_clusters": 0,
+        "changed_areas": 0,
+        "base_survey_retained": 0
+      },
+      {
+        "bands_mm_year": [
+          6,
+          12
+        ],
+        "areas": {
+          "survey": 0,
+          "watch": 0,
+          "low": 631,
+          "insufficient": 1623
+        },
+        "points": {
+          "survey": 0,
+          "watch": 0,
+          "low": 17729,
+          "insufficient": 6556
+        },
+        "survey_clusters": 0,
+        "changed_areas": 85,
+        "base_survey_retained": 0
+      }
+    ],
+    "examples": {
+      "watch": {
+        "area_id": "C+37/+63",
+        "priority": "watch",
+        "observation": "consistent",
+        "reason": "moderate",
+        "ps_total": 11,
+        "ps_shared": 7,
+        "ring_cells": [
+          26,
+          34
+        ],
+        "representative_ps": 38105,
+        "cluster": null,
+        "slopes_mm_year": [
+          -7.689,
+          -5.57,
+          -8.43,
+          -6.852
+        ]
+      },
+      "low": {
+        "area_id": "C+59/+13",
+        "priority": "low",
+        "observation": "consistent",
+        "reason": "weak",
+        "ps_total": 249,
+        "ps_shared": 229,
+        "ring_cells": [
+          16,
+          19
+        ],
+        "representative_ps": 112006,
+        "cluster": null,
+        "slopes_mm_year": [
+          2.311,
+          -0.177,
+          0.782,
+          4.529
+        ]
+      },
+      "insufficient": {
+        "area_id": "C+64/+48",
+        "priority": "insufficient",
+        "observation": "conflicting",
+        "reason": "reference_or_mask",
+        "ps_total": 187,
+        "ps_shared": 156,
+        "ring_cells": [
+          37,
+          24
+        ],
+        "representative_ps": 51999,
+        "cluster": null,
+        "slopes_mm_year": [
+          -6.194,
+          2.313,
+          -4.203,
+          -0.498
+        ]
+      }
+    }
+  },
+  "interpretation": "Устойчивость опоры и движение сооружений не подтверждены. Приоритеты описывают воспроизводимый локальный контраст LOS для планирования обследования."
 }
